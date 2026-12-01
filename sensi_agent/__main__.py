@@ -81,7 +81,7 @@ class Agent:
             self._drop()
             self.backoff = min(self.backoff * 2, MAX_BACKOFF)
         else:
-            self.connected, self.login_bad, self.backoff, self.quiet_since = True, False, TICK, now
+            self.connected, self.login_bad, self.quiet_since = True, False, now
 
     def _drop(self) -> None:
         self.feed.disconnect()
@@ -96,6 +96,7 @@ class Agent:
             except queue.Empty:
                 return got
             got = True
+            self.backoff = TICK  # the connection delivered something: it's healthy
             self.last_data = self.quiet_since = time.time()
             self.notifier.changes(self.watcher.update(items if isinstance(items, list) else [items]))
             if self.gas:

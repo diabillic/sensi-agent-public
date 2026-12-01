@@ -11,6 +11,7 @@ National Grid has no official API for this: see README.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import itertools
 import logging
 import queue
@@ -220,6 +221,9 @@ class Gas:
         for old in sorted(days)[:-KEEP_DAYS]:
             del days[old]
 
+    def _login_hash(self) -> str:
+        return hashlib.sha256(f"{self.username}:{self.password}".encode()).hexdigest()
+
     # --- Fetching, off the main loop since a sign-in takes a while ---
 
     def _worker(self) -> None:
@@ -240,12 +244,15 @@ class Gas:
         else:
             self.fetching, changed = False, True
             self.data["rejected"] = outcome == "rejected"
+            self.data["rejected_for"] = self._login_hash() if outcome == "rejected" else None
             self.data["next_fetch"] = now + (RETRY_AFTER if outcome == "failed" else FETCH_EVERY)
             if outcome == "ok":
                 self.data["ok_at"] = now
                 if bills:
                     self.data["bills"] = bills
                 log.info("National Grid: %d gas bills", len(bills))
+        if self.data.get("rejected") and self.data.get("rejected_for") == self._login_hash():
+            return changed  # same login as the one turned down: retrying could lock the account
         if not self.fetching and now >= self.data.get("next_fetch", 0):
             self.fetching = True
             threading.Thread(target=self._worker, name="national-grid", daemon=True).start()

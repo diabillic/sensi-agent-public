@@ -44,6 +44,7 @@ class Tokens:
         self.client_id, self.client_secret, self.path = client_id, client_secret, path
         self.seed_hash = hashlib.sha256(seed.encode()).hexdigest()
         self.refresh_token, self.access_token, self.expires_at = seed, "", 0.0
+        self.dirty = False  # a rotated refresh token that couldn't be saved yet
         try:
             with open(path, encoding="utf-8") as fh:
                 saved = json.load(fh)
@@ -53,14 +54,29 @@ class Tokens:
             pass
 
     def _save(self) -> None:
-        directory = os.path.dirname(self.path) or "."
-        os.makedirs(directory, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".tokens-")  # mkstemp: owner-only
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"seed_hash": self.seed_hash, "refresh_token": self.refresh_token}, fh)
-        os.replace(tmp, self.path)
+        """Never raises: a failed save is logged and retried from headers()."""
+        tmp = None
+        try:
+            directory = os.path.dirname(self.path) or "."
+            os.makedirs(directory, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=directory, prefix=".tokens-")  # mkstemp: owner-only
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"seed_hash": self.seed_hash, "refresh_token": self.refresh_token}, fh)
+            os.replace(tmp, self.path)
+            tmp, self.dirty = None, False
+        except OSError as exc:
+            self.dirty = True
+            log.warning("Can't save the refresh token (%s); will retry", type(exc).__name__)
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
     def headers(self) -> dict:
+        if self.dirty:
+            self._save()
         if not self.access_token or time.time() >= self.expires_at - EXPIRY_SKEW:
             self.refresh()
         return {"Authorization": "bearer " + self.access_token}

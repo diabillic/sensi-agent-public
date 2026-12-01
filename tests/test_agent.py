@@ -200,6 +200,9 @@ def test_undelivered_changes_are_retried(state, watcher):
     assert len(n.unsent) == 1
     n.outbox.ok = True
     n.changes([])
+    assert len(n.unsent) == 1 and len(n.outbox.messages) == 1  # backing off after the failure
+    n.retry_at = 0
+    n.changes([])
     assert n.unsent == [] and len(n.outbox.messages) == 2
     assert "· at " in n.outbox.messages[1].markdown()  # delivered late, so it says when
 
@@ -395,3 +398,33 @@ def test_config_rejects_an_unknown_event(monkeypatch):
         Config.from_env()
     monkeypatch.setenv("NOTIFY_EVENTS", "hvac_on, mode")
     assert Config.from_env().events == ["hvac_on", "mode"]
+
+
+def test_failed_token_save_is_retried_and_leaves_no_temp_file(tmp_path, monkeypatch, caplog):
+    path = tmp_path / "tokens.json"
+    monkeypatch.setattr(sensi.requests, "post", lambda *a, **k: Resp(
+        body={"access_token": "A", "refresh_token": "rotated-secret", "expires_in": 3600}))
+    real = sensi.os.replace
+
+    def broken(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(sensi.os, "replace", broken)
+    t = Tokens("i", "s", "first", str(path))
+    t.refresh()  # must not raise
+    assert t.dirty and not list(tmp_path.glob(".tokens-*"))
+    assert "rotated-secret" not in caplog.text
+    monkeypatch.setattr(sensi.os, "replace", real)
+    t.headers()  # still valid, but the pending save is retried
+    assert not t.dirty and "rotated-secret" in path.read_text()
+
+
+def test_backoff_resets_only_after_data_arrives(state, tmp_path):
+    feed = FakeFeed()
+    a = agent(state, feed, tmp_path)
+    a.backoff = 160
+    a.tick()
+    assert a.connected and a.backoff == 160
+    feed.events.put(event())
+    a.tick()
+    assert a.backoff == 5

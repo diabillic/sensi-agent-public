@@ -430,3 +430,19 @@ def test_gas_settings(monkeypatch):
     monkeypatch.setenv("GAS_REPORT_HOUR", "7")
     cfg = Config.from_env()
     assert cfg.nationalgrid_password == " p " and cfg.gas_report_day == 0 and cfg.gas_report_hour == 7
+
+
+def test_rejected_login_is_not_retried_until_the_credentials_change(gas, monkeypatch):
+    calls = []
+
+    def rejected(u, p):
+        calls.append(p)
+        raise gas_module.InvalidAuthError("nope")
+
+    monkeypatch.setattr(gas_module, "fetch_bills", rejected)
+    settle(gas, SUNDAY)
+    settle(gas, SUNDAY + 2 * DAY)
+    assert len(calls) == 1
+    gas.password = "changed"
+    settle(gas, SUNDAY + 2 * DAY)
+    assert len(calls) == 2

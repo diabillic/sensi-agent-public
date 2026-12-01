@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 
 AUTHOR = "Sensi agent"
 MAX_UNSENT = 100  # changes kept for retry while notifications can't be delivered
+RETRY_WAIT = 60  # seconds to leave unsent changes alone after a failed send
 LATE = 120  # a change delivered later than this says when it happened
 
 
@@ -33,13 +34,18 @@ class Notifier:
         self.bot_url, self.bot_token = bot_url, bot_token  # assistant first, Apprise as fallback
         self.outbox = Outbox(urls)
         self.unsent: list[Change] = []
+        self.retry_at = 0.0
 
     def changes(self, changes: list[Change]) -> None:
         """One message per thermostat. These go to the notification channel only: a furnace cycling
         all day isn't something for the assistant to look into. Undelivered ones are retried."""
-        pending = self.unsent + [c for c in changes if c.kind in self.events]
-        self.unsent = []
         now = time.time()
+        fresh = [c for c in changes if c.kind in self.events]
+        if now < self.retry_at:  # a send failed recently: don't block the loop on another yet
+            self.unsent = (self.unsent + fresh)[-MAX_UNSENT:]
+            return
+        pending = self.unsent + fresh
+        self.unsent = []
         by_thermostat: dict[str, list[Change]] = {}
         for c in pending:
             by_thermostat.setdefault(c.thermostat, []).append(c)
@@ -54,6 +60,7 @@ class Notifier:
             log.info("%s: %s", name, "; ".join(f"{c.headline} ({c.detail})" for c in group))
             if not self.outbox.send(msg):
                 self.unsent += group
+                self.retry_at = time.time() + RETRY_WAIT
         del self.unsent[:-MAX_UNSENT]
 
     def problems(self, findings: list[Finding]) -> bool:

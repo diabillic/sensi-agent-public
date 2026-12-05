@@ -158,7 +158,6 @@ This repository contains **no secrets**. Set these under **Settings → Secrets 
 | `NATIONALGRID_USERNAME` | no | Your National Grid online account's sign-in. Set both to turn on [Heating cost](#heating-cost). |
 | `NATIONALGRID_PASSWORD` | no | That account's password. |
 | `AGENT_BUS_TOKEN` | no | A long random token (`openssl rand -base64 32`). Turns on the agent bus. |
-| `PUBLIC_DEPLOY_KEY` | no | Only for mirroring a private copy to a public one: the private half of an SSH key whose public half is a write deploy key on the public repository. |
 
 ### Variables
 

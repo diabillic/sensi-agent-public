@@ -34,7 +34,7 @@ ICONS = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main/png/{}.png
 SERVICES = {"sonarr": "sonarr", "radarr": "radarr", "unraid": "unraid", "proxmox": "proxmox",
             "dockerfile": "docker", "crowdsec": "crowdsec", "homenet": "crowdsec", "unifi": "unifi",
             "gdrive": "google-drive", "pihole": "pi-hole",
-            "sensi": "https://cdn.jsdelivr.net/gh/diabillic/sensi-agent-public@main/assets/sensi.png"}
+            "sensi": "https://cdn.jsdelivr.net/gh/diabillic/sensi-agent@main/assets/sensi.png"}
 AVATAR = next((icon if icon.startswith("https://") else ICONS.format(icon)
                for prefix, icon in SERVICES.items() if AGENT_NAME.startswith(prefix)), "")
 
